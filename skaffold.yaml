@@ -1,0 +1,41 @@
+apiVersion: skaffold/v4beta11
+kind: Config
+metadata:
+  name: travelo-app
+
+build:
+  artifacts:
+    - image: zainab92/travelo-frontend
+      context: ./travelo_frontend
+
+  # ✅ Forcer le push vers Docker Hub
+  local:
+    push: true
+
+  tagPolicy:
+    sha256: {}
+
+manifests:
+  rawYaml:
+    - travelo_k8s/backend/backend-configmap.yaml
+    - travelo_k8s/backend/backend-deployment.yaml
+    - travelo_k8s/backend/backend-service.yaml
+    - travelo_k8s/frontend/frontend-configmap.yaml
+    - travelo_k8s/frontend/frontend-deployment.yaml
+    - travelo_k8s/frontend/frontend-service.yaml
+
+deploy:
+  kubectl: {}
+
+portForward:
+  - resourceType: service
+    resourceName: frontend-service
+    namespace: travelo
+    port: 80
+    localPort: 3000
+
+  - resourceType: service
+    resourceName: backend-service
+    namespace: travelo
+    port: 8080
+    localPort: 8080

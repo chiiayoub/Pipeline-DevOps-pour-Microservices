@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  mysql-db:
+    image: mysql:8.0
+    container_name: mysql-db
+    environment:
+      - MYSQL_ROOT_PASSWORD=chaima2003
+      - MYSQL_DATABASE=travelo_backend
+    volumes:
+      - travelo_mysql_data:/var/lib/mysql
+    networks:
+      - travelo-network
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
+      restart_policy:
+        condition: on-failure
+
+  backend:
+    image: localhost:5000/travelo-backend:1.0
+    container_name: backend
+    # Le backend n'est pas exposé via Traefik dans cet exemple, mais il est toujours accessible sur 3000:8080
+    ports:
+      - "3000:8080"
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql-db:3306/travelo_backend
+      - SPRING_DATASOURCE_USERNAME=root
+      - SPRING_DATASOURCE_PASSWORD=chaima2003
+    depends_on:
+      - mysql-db
+    networks:
+      - travelo-network
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 1024M
+      restart_policy:
+        condition: on-failure
+
+  frontend:
+    image: localhost:5000/travelo-frontend:1.0
+    container_name: travelo-frontend
+    # 🚨 Modification: Traefik gère l'exposition, on retire le port direct
+    # ports:
+    #   - "8080:80"
+    depends_on:
+      - backend
+    networks:
+      - travelo-network
+      - traefik-public # 🚨 Ajout du réseau public pour Traefik
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+      restart_policy:
+        condition: on-failure
+      labels: # 🚨 Labels Traefik pour le routage
+        - traefik.enable=true
+        - traefik.http.routers.frontend.rule=Host(`travelo.local`)
+        - traefik.http.routers.frontend.entrypoints=web
+        - traefik.http.services.frontend.loadbalancer.server.port=80
+
+  # 🚨 CORRECTION MAJEURE: Le service TRAEFIK doit être au niveau des autres services
+  traefik:
+    image: traefik:v2.10
+    command:
+      - --providers.docker.swarmMode=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --api.insecure=true
+    ports:
+      - "80:80"       # Port pour le trafic HTTP (travelo.local)
+      - "8081:8080"   # Port pour le tableau de bord Traefik
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro # Permet à Traefik de lire l'état de Docker
+    networks:
+      - traefik-public
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == manager
+
+networks:
+  travelo-network:
+    driver: overlay
+  # 🚨 Ajout de la déclaration du réseau public créé manuellement
+  traefik-public:
+    external: true
+    driver: overlay
+
+volumes:
+  travelo_mysql_data:
+    external: true

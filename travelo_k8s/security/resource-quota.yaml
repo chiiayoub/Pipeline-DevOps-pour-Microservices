@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: travelo-quota
+  namespace: travelo
+spec:
+  hard:
+    # Limites totales pour tout le namespace
+    requests.cpu: "4"           # Total des CPU requests
+    requests.memory: "4Gi"      # Total des memory requests
+    limits.cpu: "8"             # Total des CPU limits
+    limits.memory: "8Gi"        # Total des memory limits
+    persistentvolumeclaims: "5" # Nombre max de PVC
+    pods: "20"                  # Nombre max de pods

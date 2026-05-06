@@ -1,0 +1,28 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: travelo-ingress
+  namespace: travelo
+spec:
+  rules:
+    # Règle basée sur le nom d'hôte
+    - host: travelo.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix # Correspond à tout ce qui commence par /
+            backend:
+              service:
+                # Nom du Service Kubernetes pour votre Frontend
+                name: frontend-service
+                port:
+                  # Port du Service Kubernetes (généralement 80)
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                # Nom du Service Kubernetes pour votre Backend
+                name: backend-service
+                port:
+                  number: 8080

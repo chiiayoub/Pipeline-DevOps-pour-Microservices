@@ -1,0 +1,200 @@
+default:
+  tags: [travelo-runner]
+
+# ======================
+# GLOBAL VARIABLES
+# ======================
+variables:
+  NODE_VERSION: "18"
+  FRONTEND_DIR: "travelo_frontend"
+
+  IMAGE_NAME: "$CI_REGISTRY_IMAGE/travelo-frontend"
+  IMAGE_TAG: "$CI_COMMIT_SHORT_SHA"
+
+  KUBERNETES_NAMESPACE: "travelo"
+  K8S_REPO_URL: "https://gitlab.com/zineb-group/travelo-app/travelo_k8s"
+
+  # Security thresholds (Volet 4)
+  TRIVY_SEVERITY: "HIGH,CRITICAL"
+
+# ======================
+# STAGES
+# ======================
+stages:
+  - build
+  - package
+  - security
+  - deploy
+  - deploy-k8s
+
+# ===================
+# GENERIC TEMPLATES (Volet 4.d)
+# ======================
+.node_job:
+  image: node:${NODE_VERSION}-alpine
+  cache:
+    key: frontend-${CI_COMMIT_REF_SLUG}
+    paths:
+      - ${FRONTEND_DIR}/node_modules/
+
+.kaniko_job:
+  image:
+    name: gcr.io/kaniko-project/executor:debug
+    entrypoint: [""]
+  before_script:
+    - mkdir -p /kaniko/.docker
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > /kaniko/.docker/config.json
+
+.security_rules:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ======================
+# PRE-COMMIT ENFORCEMENT (Volet 4.2)
+# ======================
+precommit-check:
+  stage: security
+  image: python:3.12-alpine
+  before_script:
+    - apk add --no-cache git
+    - pip install --no-cache-dir pre-commit
+  script:
+    # Run pre-commit and automatically fix files if possible
+    - pre-commit run --all-files --show-diff-on-failure || true
+    # Fail if any files were modified (meaning repo is not clean)
+    - git diff --exit-code
+  extends: .security_rules
+
+
+# ======================
+# STAGE 1 : BUILD
+# ======================
+build-frontend:
+  stage: build
+  extends: .node_job
+  script:
+    - cd ${FRONTEND_DIR}
+    - npm ci
+    - CI=false npm run build
+  artifacts:
+    paths:
+      - ${FRONTEND_DIR}/build/
+    expire_in: 1 hour
+  rules:
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+# ======================
+# STAGE 2 : PACKAGE
+# ======================
+package-frontend:
+  stage: package
+  extends: .kaniko_job
+  dependencies:
+    - build-frontend
+  script:
+    - /kaniko/executor
+      --context "${CI_PROJECT_DIR}/${FRONTEND_DIR}"
+      --dockerfile "${CI_PROJECT_DIR}/${FRONTEND_DIR}/Dockerfile"
+      --destination "${IMAGE_NAME}:${IMAGE_TAG}"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+
+# ======================
+# STAGE 3 : SECURITY SCANS (Volet 4.4)
+# ======================
+
+# SCA + Container Scan
+trivy-scan:
+  stage: security
+  image:
+    name: aquasec/trivy:0.44.0
+    entrypoint: [""]
+  variables:
+    TRIVY_CACHE_DIR: ".trivycache/"
+  cache:
+    key: trivy-db
+    paths:
+      - .trivycache/
+  script:
+    # 1. Install dependencies first so Trivy can see the full lockfile tree
+    - cd ${FRONTEND_DIR} && npm install --package-lock-only && cd ..
+    # 2. Run the scan using the cache
+    - trivy fs --severity HIGH,CRITICAL .
+  extends: .security_rules
+# ======================
+# STAGE 4 : DEPLOY (Docker runtime)
+# ======================
+deploy-frontend:
+  stage: deploy
+  image: docker:latest
+  services:
+    - name: docker:dind
+      command: ["--tls=false"]   # Disable TLS for simplicity
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""     # Disable TLS certs
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
+  script:
+    - docker pull ${IMAGE_NAME}:${IMAGE_TAG}
+    - docker stop travelo-frontend || true
+    - docker rm travelo-frontend || true
+    - docker run -d --name travelo-frontend --restart unless-stopped -p 80:80 ${IMAGE_NAME}:${IMAGE_TAG}
+  environment:
+    name: production
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ======================
+# STAGE 5 : GITOPS DEPLOY K8S (Volet 3 + 4)
+# ======================
+deploy-k8s-frontend:
+  stage: deploy-k8s
+  image: alpine:latest
+  script:
+    - apk add --no-cache git
+    - git config --global user.email "gitlab-ci@example.com"
+    - git config --global user.name "GitLab CI"
+
+    # Exit detached HEAD
+    - git fetch origin main
+    - git checkout main
+
+    # Go to k8s manifests (already present)
+    - cd travelo_k8s/frontend
+
+    # Update image
+    - |
+      sed -i "s|image: .*|image: ${IMAGE_NAME}:${IMAGE_TAG}|g" frontend-deployment.yaml
+
+    # Commit only if changed
+    - |
+      if git diff --quiet; then
+        echo "No changes to commit"
+        exit 0
+      fi
+
+    - git add frontend-deployment.yaml
+    - |
+      git commit -m "GitOps: update frontend image to ${IMAGE_TAG} [skip ci]"
+    - git push origin main
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+# ======================
+# WORKFLOW CONTROL (Volet 4.1.b)
+# ======================
+workflow:
+  rules:
+    - if: '$CI_COMMIT_TAG'
+      when: never
+
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: always
+
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+      when: always
+
+    - when: never

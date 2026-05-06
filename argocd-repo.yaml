@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: travelo-k8s-repo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: https://gitlab.com/zineb-group/travelo-app.git
+  username: argocd
+  password: gldt-h59bFJocMYyWFznjsXNp
+  project: default

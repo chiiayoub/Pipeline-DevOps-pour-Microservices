@@ -1,0 +1,65 @@
+# ServiceAccount : Identité pour accéder aux ressources
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: travelo-sa
+  namespace: travelo
+
+---
+# Role : Définit les permissions
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: travelo-role
+  namespace: travelo
+rules:
+  # Permissions sur les Pods
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+
+  # Permissions sur les Services
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+
+  # Permissions sur les ConfigMaps
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+
+  # Permissions sur les Secrets (lecture seule)
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+
+  # Permissions sur les Deployments
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch"]
+
+  # Permissions sur les StatefulSets
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "list", "watch"]
+
+  # Permissions sur les PVC
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+
+---
+# RoleBinding : Lie le ServiceAccount au Role
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: travelo-rolebinding
+  namespace: travelo
+subjects:
+  - kind: ServiceAccount
+    name: travelo-sa
+    namespace: travelo
+roleRef:
+  kind: Role
+  name: travelo-role
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: travelo
+  labels:
+    app: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: achii52/backend-app:1.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+          envFrom:
+            - configMapRef:
+                name: backend-config
+          env:
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: mysql-password
+          # AJOUT DES RESSOURCES
+          resources:
+            requests:
+              memory: "512Mi"    # Mémoire garantie
+              cpu: "500m"        # CPU garanti (0.5 CPU)
+            limits:
+              memory: "1Gi"      # Mémoire maximale
+              cpu: "1000m"       # CPU maximum (1 CPU)
+          # STARTUP PROBE - Vérifie que Spring Boot a démarré
+          startupProbe:
+            tcpSocket: # Utilise la vérification de socket TCP
+              port: 8080             # Vérifie que Tomcat écoute sur 8080
+            initialDelaySeconds: 45  # Réduire le délai initial
+            periodSeconds: 15        # Vérifier toutes les 15s
+            failureThreshold: 40     # Permet 10 minutes (40 * 15s) pour démarrer
+            timeoutSeconds: 5
+
+          # LIVENESS PROBE - Vérifie que l'application est vivante
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8080
+              scheme: HTTP
+            initialDelaySeconds: 60    # Après le startup
+            periodSeconds: 10          # Vérifier toutes les 10s
+            timeoutSeconds: 5
+            failureThreshold: 3        # Redémarrer après 3 échecs
+
+          # READINESS PROBE - Vérifie que l'application est prête
+          readinessProbe:
+            tcpSocket: # Vérifie simplement si le port est ouvert
+              port: 8080
+            initialDelaySeconds: 40    # Démarrage de la vérification après le démarrage complet
+            periodSeconds: 5           # Vérifier toutes les 5s
+            timeoutSeconds: 3
+            failureThreshold: 3

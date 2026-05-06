@@ -1,0 +1,37 @@
+# PodDisruptionBudget pour le Backend
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend-pdb
+  namespace: travelo
+spec:
+  minAvailable: 1  # Au moins 1 des 2 pods backend doit rester disponible
+  selector:
+    matchLabels:
+      app: backend
+
+---
+# PodDisruptionBudget pour le Frontend
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+  namespace: travelo
+spec:
+  minAvailable: 1  # Au moins 1 des 2 pods frontend doit rester disponible
+  selector:
+    matchLabels:
+      app: frontend
+
+---
+# PodDisruptionBudget pour MySQL
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mysql-pdb
+  namespace: travelo
+spec:
+  minAvailable: 1  # Le pod MySQL unique doit rester disponible
+  selector:
+    matchLabels:
+      app: mysql

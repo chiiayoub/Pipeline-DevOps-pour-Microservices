@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mysql
+  namespace: travelo
+spec:
+  serviceName: mysql-service
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+              name: mysql
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: mysql-secret
+                  key: mysql-database
+          volumeMounts:
+            - name: mysql-persistent-storage
+              mountPath: /var/lib/mysql
+            - name: mysql-config-volume
+              mountPath: /etc/mysql/conf.d
+          # STARTUP PROBE - Vérifie que MySQL a démarré
+          startupProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - -h
+                - localhost
+            initialDelaySeconds: 10    # Attendre 10s avant le premier check
+            periodSeconds: 5           # Vérifier toutes les 5s
+            failureThreshold: 30       # 30 essais max (30*5s = 150s pour démarrer)
+            timeoutSeconds: 5          # Timeout de 5s par check
+
+          # LIVENESS PROBE - Vérifie que MySQL est vivant
+          livenessProbe:
+            exec:
+              command:
+                - mysqladmin
+                - ping
+                - -h
+                - localhost
+            initialDelaySeconds: 30    # Attendre 30s après le startup
+            periodSeconds: 10          # Vérifier toutes les 10s
+            timeoutSeconds: 5          # Timeout de 5s
+            failureThreshold: 3        # Redémarrer après 3 échecs
+
+          # READINESS PROBE - Vérifie que MySQL accepte les connexions
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - mysqladmin ping -h localhost -u root -p${MYSQL_ROOT_PASSWORD}
+            initialDelaySeconds: 20    # Attendre 20s
+            periodSeconds: 5           # Vérifier toutes les 5s
+            timeoutSeconds: 3          # Timeout de 3s
+            failureThreshold: 3        # Retirer du service après 3 échecs
+      volumes:
+        - name: mysql-config-volume
+          configMap:
+            name: mysql-config
+      # AJOUT DES RESSOURCES
+      resources:
+        requests:
+          memory: "512Mi"    # Mémoire garantie
+          cpu: "500m"        # CPU garanti (0.5 CPU)
+        limits:
+          memory: "1Gi"      # Mémoire maximale
+          cpu: "1000m"       # CPU maximum (1 CPU)
+  volumeClaimTemplates:
+    - metadata:
+        name: mysql-persistent-storage
+      spec:
+        accessModes: [ "ReadWriteOnce" ]
+        storageClassName: hostpath
+        resources:
+          requests:
+            storage: 10Gi

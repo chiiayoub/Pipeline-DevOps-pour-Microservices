@@ -1,0 +1,33 @@
+# Service pour accéder au cluster MySQL (read-write)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-service
+  namespace: travelo
+spec:
+  type: ClusterIP
+  selector:
+    mysql.oracle.com/cluster: mysql-cluster
+    mysql.oracle.com/cluster-role: PRIMARY
+  ports:
+    - port: 3306
+      targetPort: 3306
+      protocol: TCP
+      name: mysql
+
+---
+# Service pour les lectures (read-only) - load-balanced sur tous les replicas
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-service-readonly
+  namespace: travelo
+spec:
+  type: ClusterIP
+  selector:
+    mysql.oracle.com/cluster: mysql-cluster
+  ports:
+    - port: 3306
+      targetPort: 3306
+      protocol: TCP
+      name: mysql
